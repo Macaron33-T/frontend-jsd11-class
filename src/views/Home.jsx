@@ -2,18 +2,21 @@ import { useEffect, useState } from "react";
 import { UserTable } from "../components/UserTable";
 import { AdminTable } from "../components/AdminTable";
 import axios from "axios";
-
-// const API = "https://67eca027aa794fb3222e43e2.mockapi.io/members";
-// const API = "http://localhost:3000/api/v2/users";
-const API = import.meta.env.VITE_API_URL;
+import { useOutletContext } from "react-router-dom";
 
 export default function Home() {
+  const { user, authLoading, apiBase } = useOutletContext();
   const [view, setView] = useState(null);
   const [users, setUsers] = useState([]);
 
+  const [qustion, setQuestion] = useState("");
+  const [askLoading, setAskLoading] = useState(false);
+  const [askError, setAskError] = useState(null);
+  const [askResult, setAskResult] = useState(null);
+
   const fetchUsers = async () => {
     try {
-      const res = await axios.get(API);
+      const res = await axios.get(apiBase);
       setUsers(res.data.data);
     } catch {
       alert("Failed to fetch users");
@@ -23,6 +26,40 @@ export default function Home() {
   useEffect(() => {
     fetchUsers();
   }, []);
+
+  if (!q) return;
+  setAskLoading(true);
+  setAskError(null);
+  setAskResult(null);
+
+  const askAi = async (e) => {
+    e.preventDefault();
+    const q = String(question || "").trim();
+
+    if (!q) return;
+
+    setAskLoading(true);
+    setAskError(null);
+    setAskResult(null);
+
+    try {
+      const response = await axios.post(
+        `${apiBase}/auth/ai/ask`,
+        { question: q, topK: 5 },
+        { withCredentials: true }
+      );
+      setAskResult(response.data?.data || null);
+    } catch (error) {
+      const message =
+        error?.response?.data?.message ||
+        error?.response?.data?.error ||
+        error?.response?.data?.details ||
+        error?.message;
+      setAskError(message || "Failed to ask AI");
+    } finally {
+      setAskLoading(false);
+    }
+  };
 
   return (
     <div className="min-h-screen p-6 gap-y-6 flex flex-col justify-start w-full">
@@ -44,6 +81,44 @@ export default function Home() {
           Admin Section
         </button>
       </section>
+      <section>
+        <div>Ask AI about users</div>
+        {authLoading ? (
+          <div>Checking login...</div>
+        ) : user ? (
+          <form onSubmit={askAi}>
+            <input
+              value={question}
+              onChange={(e) => setQuestion(e.target.value)}
+              placeholder="e.g. Who are admins?"
+            />
+            <button type="submit" disabled={askLoading}>
+              {askLoading ? "Asking..." : "Ask"}
+            </button>
+          </form>
+        ) : (
+          <div>Please login to use the AI feature</div>
+        )}
+        {askError ? <div>{askError}</div> : null}
+        {askResult ? (
+          <div>
+            <div>Answer</div>
+            <div>{askResult.answer || "(no answer)"}</div>
+            <div>Sources</div>
+            {Array.isArray(askResult.sources) && askResult.sources.length ? (
+              <ul>
+                {askResult.sources.map((s) => {
+                  <li key={s._id}>
+                    {s.username} ({s.role}) - {s.email}
+                  </li>;
+                })}
+              </ul>
+            ) : (
+              <div>No sources found.</div>
+            )}
+          </div>
+        ) : null}
+      </section>
       <section className="w-full flex justify-center gap-x-3">
         {view === "user" ? (
           <section className=" p-5  flex">
@@ -51,12 +126,18 @@ export default function Home() {
           </section>
         ) : view === "admin" ? (
           <section className=" p-5  flex">
-            <AdminTable
-              users={users}
-              setUsers={setUsers}
-              fetchUsers={fetchUsers}
-              API={API}
-            />
+            {authLoading ? (
+              <div>Checking user auth...</div>
+            ) : user ? (
+              <AdminTable
+                users={users}
+                setUsers={setUsers}
+                fetchUsers={fetchUsers}
+                API={apiBase}
+              />
+            ) : (
+              <div>Please login to access Admin Section</div>
+            )}
           </section>
         ) : null}
       </section>
